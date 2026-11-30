@@ -14,6 +14,7 @@ import type { Lease } from '@n8n/leases';
 import { backoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
 import { HeldLease } from './held-lease';
+import { BEAT_JITTER } from './lease-session-manager';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
 import { track } from './promises';
 
@@ -28,6 +29,8 @@ export interface LeaseClaimerDeps {
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
 		| 'renewSeconds'
+		| 'handoverSeconds'
+		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -56,9 +59,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private claimNotBefore = 0;
 
+	private lastSuccessfulCheckStartMs = 0;
+
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
 		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
 		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
@@ -78,12 +84,13 @@ export class LeaseClaimer implements LeaseSessionListener {
 			this.checkingHeldLeases = false;
 			const queued = this.queuedCheckSessionId;
 			this.queuedCheckSessionId = undefined;
-			if (queued !== undefined && !this.stopped) this.onSessionRenewed(queued);
+			if (queued !== undefined && !this.stopped && queued === this.deps.session.currentSessionId)
+				this.onSessionRenewed(queued);
 		});
 	}
 
 	onSessionLost(_sessionId: string): void {
-		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
+		this.abortAllLost();
 	}
 
 	async stop(): Promise<void> {
@@ -95,22 +102,41 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
-		const { kind, clock, leases, logger } = this.deps;
+		const { kind, clock, leases, logger, session } = this.deps;
 		const readStartedMs = clock.monotonicMs();
 		let rows: HeldLeaseToken[];
 		try {
 			rows = await leases.fetchHeldKeysAndTokens(kind, sessionId, {});
 		} catch (error) {
-			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
+				this.abortAllLost();
 			return;
 		}
-		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
+		if (session.currentSessionId !== sessionId) return;
+		// A read proves the state only as of its start.
+		this.lastSuccessfulCheckStartMs = readStartedMs;
+		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
 			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
-			if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
+			const row = rowsByKey.get(lease.key);
+			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
+	}
+
+	/** Time since the start of the last successful read after which a held lease can no longer be trusted. */
+	private failSafeMs(): number {
+		const { handoverSeconds, renewSeconds, marginSeconds } = this.deps.config;
+		return (handoverSeconds - (renewSeconds * (1 + BEAT_JITTER) + marginSeconds)) * 1000;
+	}
+
+	private abortAllLost(): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
 
 	private schedulePoll(): void {
@@ -179,6 +205,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			claimingSessionId: sessionId,
 			maxFailedStartAttempts: this.deps.maxFailedStarts,
 			excludedKeys: [],
+			handoverSeconds: this.deps.config.handoverSeconds,
 		};
 	}
 
