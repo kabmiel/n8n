@@ -13,7 +13,15 @@ import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
 
 describe('DurableLeaseService', () => {
-	const validTimings = { leaseSeconds: 20, renewSeconds: 5, marginSeconds: 5 };
+	const validTimings = {
+		leaseSeconds: 20,
+		renewSeconds: 5,
+		marginSeconds: 5,
+		claimPollMs: 2000,
+		claimBatch: 25,
+		backoffBaseSeconds: 5,
+		backoffMaxSeconds: 300,
+	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 	const kindNamed = (name: string): LeaseKind<LeaseTransaction> => ({
@@ -107,5 +115,31 @@ describe('DurableLeaseService', () => {
 		expect(() => build({ leaseSeconds: 8, renewSeconds: 1, marginSeconds: 10 })).toThrow(
 			'N8N_LEASES_MARGIN_SECONDS must be at most 5 seconds, so that N8N_LEASES_LEASE_SECONDS (8) leaves time to renew, got 10',
 		);
+	});
+
+	it.each([
+		[
+			'a claim poll longer than the renewal interval',
+			{ claimPollMs: 5001 },
+			'N8N_LEASES_CLAIM_POLL_MS',
+		],
+		[
+			'a backoff base above the backoff maximum',
+			{ backoffBaseSeconds: 301, backoffMaxSeconds: 300 },
+			'N8N_LEASES_BACKOFF_BASE_SECONDS',
+		],
+	])('refuses to build with %s and names the setting', (_name, timings, envName) => {
+		expect(() => build(timings)).toThrow(UserError);
+		expect(() => build(timings)).toThrow(envName);
+	});
+
+	it.each([
+		['a claim poll equal to the renewal interval', { claimPollMs: 5000 }],
+		[
+			'a backoff base equal to the backoff maximum',
+			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },
+		],
+	])('builds with %s', (_name, timings) => {
+		expect(() => build(timings)).not.toThrow();
 	});
 });
