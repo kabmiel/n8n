@@ -3,10 +3,12 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import type { QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
+import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
 import { Lease, LeaseSession } from '../entities';
 import {
 	dbClockNowLiteral,
+	dbNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -51,6 +53,23 @@ export interface HeldLeaseToken {
 	fencingToken: number;
 }
 
+export interface DesiredLease {
+	key: string;
+	data: Record<string, unknown>;
+	dataHash: string;
+}
+
+export interface StoredLeaseDigest {
+	key: string;
+	dataHash: string;
+}
+
+const DIGEST_CHUNK_SIZE = 500;
+
+const INSERT_CHUNK_SIZE = 100;
+
+const REPLACE_CHUNK_SIZE = 100;
+
 const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
 		throw new UnexpectedError(`${name} must be a non-negative safe integer`);
@@ -63,6 +82,8 @@ export class LeaseRepository {
 
 	private readonly isPostgres: boolean;
 
+	private readonly tableName: string;
+
 	constructor(
 		dataSource: DataSource,
 		transactionRunner: TransactionRunner,
@@ -70,6 +91,7 @@ export class LeaseRepository {
 	) {
 		this.table = new LeaseTable(dataSource, transactionRunner);
 		this.isPostgres = config.type === 'postgresdb';
+		this.tableName = dataSource.driver.escape(`${config.tablePrefix}lease`);
 	}
 
 	/** Returns true when the session can claim at least one lease of the kind now; takes no lock. */
@@ -135,6 +157,7 @@ export class LeaseRepository {
 					fencingToken: assignment.fencingToken,
 					claimedAt: () => dbStatementStartLiteral(this.isPostgres),
 					readyAt: null,
+					revokedAt: null,
 					failedStartAttempts: assignment.failedStartAttempts,
 					nextStartAttemptAt: () =>
 						dbStatementStartPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
@@ -194,6 +217,110 @@ export class LeaseRepository {
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
+	}
+
+	/** Returns the stored data hash of each key that has a lease row. */
+	async fetchStoredDigests(
+		leaseKind: string,
+		keys: readonly string[],
+		ctx: OperationContext,
+	): Promise<StoredLeaseDigest[]> {
+		const manager = this.table.managerFor(ctx);
+		const digests: StoredLeaseDigest[] = [];
+		for (let start = 0; start < keys.length; start += DIGEST_CHUNK_SIZE) {
+			const rows = await manager
+				.createQueryBuilder(Lease, 'l')
+				.select(['l.key', 'l.dataHash'])
+				.where('l.leaseKind = :leaseKind', { leaseKind })
+				.andWhere('l.key IN (:...keys)', { keys: keys.slice(start, start + DIGEST_CHUNK_SIZE) })
+				.getMany();
+			for (const row of rows) {
+				digests.push({ key: row.key, dataHash: row.dataHash });
+			}
+		}
+		return digests;
+	}
+
+	/** Inserts the leases and skips keys that already have a row. */
+	async insertMissing(
+		leaseKind: string,
+		leases: readonly DesiredLease[],
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		for (let start = 0; start < leases.length; start += INSERT_CHUNK_SIZE) {
+			await manager
+				.createQueryBuilder()
+				.insert()
+				.into(Lease)
+				.values(
+					leases.slice(start, start + INSERT_CHUNK_SIZE).map(
+						// TypeORM's insert type rejects Record<string, unknown> for the JSON column.
+						(lease) =>
+							({
+								leaseKind,
+								key: lease.key,
+								data: lease.data,
+								dataHash: lease.dataHash,
+							}) as QueryDeepPartialEntity<Lease>,
+					),
+				)
+				.orIgnore()
+				.execute();
+		}
+	}
+
+	/** Replaces the data of existing leases, resets their start backoff and marks held ones revoked. */
+	async replaceDataAndRevokeHeld(
+		leaseKind: string,
+		leases: readonly DesiredLease[],
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		// No key column is set, so Postgres takes a no-key lock and does not wait on a holder's FOR KEY SHARE fence.
+		// A held row keeps its first revoke time, so a second change does not push the hand-over deadline back.
+		if (this.isPostgres) {
+			for (let start = 0; start < leases.length; start += REPLACE_CHUNK_SIZE) {
+				const parameters: string[] = [leaseKind];
+				const rows = leases.slice(start, start + REPLACE_CHUNK_SIZE).map((lease) => {
+					parameters.push(lease.key, JSON.stringify(lease.data), lease.dataHash);
+					const first = parameters.length - 2;
+					return `($${first}, $${first + 1}, $${first + 2})`;
+				});
+				await manager.query(
+					`UPDATE ${this.tableName} AS l SET
+						"data" = v.data::json,
+						"dataHash" = v.hash,
+						"failedStartAttempts" = 0,
+						"nextStartAttemptAt" = NULL,
+						"lastError" = NULL,
+						"lastErrorAt" = NULL,
+						"updatedAt" = ${dbNowLiteral(true)},
+						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementStartLiteral(true)}) END
+					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
+					WHERE l."leaseKind" = $1 AND l."key" = v.key`,
+					parameters,
+				);
+			}
+			return;
+		}
+		for (const lease of leases) {
+			await manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set({
+					data: lease.data,
+					dataHash: lease.dataHash,
+					failedStartAttempts: 0,
+					nextStartAttemptAt: null,
+					lastError: null,
+					lastErrorAt: null,
+					revokedAt: () =>
+						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbStatementStartLiteral(this.isPostgres)}) END`,
+				})
+				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
+				.execute();
+		}
 	}
 
 	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {
