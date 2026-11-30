@@ -30,6 +30,7 @@ export interface LeaseSessionManagerDeps {
 
 export interface LeaseSessionListener {
 	onSessionStarted(sessionId: string): void;
+	onSessionRenewed(sessionId: string): void;
 	onSessionLost(sessionId: string): void;
 }
 
@@ -195,6 +196,14 @@ export class LeaseSessionManager {
 		}
 	}
 
+	private notifySessionRenewed(id: string): void {
+		try {
+			this.listener?.onSessionRenewed(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
+	}
+
 	private notifySessionLost(id: string): void {
 		try {
 			this.listener?.onSessionLost(id);
@@ -257,6 +266,7 @@ export class LeaseSessionManager {
 		if (renewed) {
 			if (this.currentId === id) {
 				this.moveDeadlines(sent);
+				this.notifySessionRenewed(id);
 			} else {
 				this.deleteRow(id);
 			}
