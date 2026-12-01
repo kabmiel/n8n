@@ -99,3 +99,56 @@ export function formatVersionChangeValue(
 
 	return String(value);
 }
+
+/**
+ * Returns the first message for the assistant after a node version change.
+ * Pass only the texts that the version change banner shows, because they are masked.
+ */
+export function buildVersionChangeAssistantMessage(summary: {
+	nodeName: string;
+	fromVersion: number;
+	toVersion: number;
+	needsAttention: string[];
+	setAside: Array<{ name: string; label: string; value: string }>;
+	changedDefaults: Array<{ label: string; oldValue: string; newValue: string }>;
+}): string {
+	// JSON.stringify escapes line breaks, so a multi-line value stays on one row.
+	const sections = [
+		`I updated the ${JSON.stringify(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. Help me set the parameters that still need a value.`,
+	];
+
+	if (summary.needsAttention.length > 0) {
+		sections.push(
+			[
+				'Fields that still need a value:',
+				...summary.needsAttention.map((label) => `- ${label}`),
+			].join('\n'),
+		);
+	}
+
+	if (summary.setAside.length > 0) {
+		sections.push(
+			[
+				'Values that did not carry over:',
+				...summary.setAside.map(
+					({ name, label, value }) =>
+						`- ${name === label ? label : `${label} (${name})`}: ${JSON.stringify(value)}`,
+				),
+			].join('\n'),
+		);
+	}
+
+	if (summary.changedDefaults.length > 0) {
+		sections.push(
+			[
+				'Defaults that changed:',
+				...summary.changedDefaults.map(
+					({ label, oldValue, newValue }) =>
+						`- ${label}: ${JSON.stringify(oldValue)} -> ${JSON.stringify(newValue)}`,
+				),
+			].join('\n'),
+		);
+	}
+
+	return sections.join('\n\n');
+}

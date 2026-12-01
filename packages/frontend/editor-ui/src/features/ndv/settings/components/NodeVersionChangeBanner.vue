@@ -7,13 +7,17 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon } from '@n8n/design-system';
+import { N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { INodeUi } from '@/Interface';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
@@ -26,6 +30,9 @@ const props = defineProps<{
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
+const settingsStore = useSettingsStore();
+const { instanceAi } = useEditorContext();
+const instanceAiCapability = useInstanceAiEditorCapability();
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -49,6 +56,15 @@ const needsAttentionLabels = computed(() => {
 	});
 	return [...new Set(labels)];
 });
+
+// The message carries parameter values, so the button obeys the data sharing setting.
+const canFixWithAssistant = computed(
+	() =>
+		hasIssues.value &&
+		instanceAi.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 const oldType = computed(() =>
 	nodeTypesStore.getNodeType(props.node.type, props.change.fromVersion),
@@ -105,6 +121,29 @@ const changedDefaultRows = computed(() => {
 		newValue: format(newDefault, [name], props.nodeType.properties, passwordNames),
 	}));
 });
+
+let isHandingOff = false;
+
+async function onFixWithAssistantClick() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	try {
+		await instanceAiCapability.openWorkflow?.('node_version_banner', {
+			message: buildVersionChangeAssistantMessage({
+				nodeName: props.node.name,
+				fromVersion: props.change.fromVersion,
+				toVersion: props.node.typeVersion,
+				needsAttention: needsAttentionLabels.value,
+				setAside: setAsideRows.value,
+				changedDefaults: changedDefaultRows.value,
+			}),
+			prefillType: 'handoff_node_version_change',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
 </script>
 
 <template>
@@ -199,6 +238,17 @@ const changedDefaultRows = computed(() => {
 				</details>
 
 				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
+
+				<div
+					v-if="canFixWithAssistant"
+					:class="$style.actions"
+					data-test-id="node-version-change-fix-with-assistant"
+				>
+					<N8nInlineAskAssistantButton
+						:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+						@click="onFixWithAssistantClick"
+					/>
+				</div>
 			</div>
 		</div>
 	</N8nCallout>
@@ -211,6 +261,12 @@ const changedDefaultRows = computed(() => {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--spacing--2xs);
+}
+
+.actions {
+	display: flex;
+	gap: var(--spacing--2xs);
+	margin-top: var(--spacing--4xs);
 }
 
 .icon {
