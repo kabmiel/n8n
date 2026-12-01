@@ -48,6 +48,7 @@ import type { EvalLogger } from '../harness/logger';
 import type { PrebuiltManifest } from '../harness/prebuilt-workflows';
 import { executeScenario } from '../harness/scenario-execution';
 import type { ScenarioSeedContext } from '../harness/seed-tables';
+import { seededHistory } from '../sim/case-data';
 import { openSimBuildSpace, simOptionsFromArgs, type SimCaseInfo } from '../sim/sim-runner';
 import { conversationUserTurnsAsText } from '../utils/conversation-text';
 import type {
@@ -163,14 +164,15 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 	const simOptions = simOptionsFromArgs(args);
 	/** The case as the sim data is written from it: the same text for the build and for each scenario. */
 	const simCaseInfo = (
-		conversation: WorkflowTestCase['conversation'],
+		testCase: Pick<WorkflowTestCase, 'conversation' | 'seed'> | undefined,
 		scenarios: ExecutionScenario[] | undefined,
 		liveTurn?: string,
 	): SimCaseInfo => ({
-		userRequest: [liveTurn, conversationUserTurnsAsText(conversation)]
+		userRequest: [liveTurn, conversationUserTurnsAsText(testCase?.conversation)]
 			.filter(Boolean)
 			.join('\n---\n')
 			.slice(0, 6000),
+		history: seededHistory(testCase?.seed),
 		scenarios,
 	});
 
@@ -200,7 +202,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 											await openSimBuildSpace(
 												simOptions,
 												lane.client,
-												simCaseInfo(buildArgs.conversation, buildArgs.executionScenarios),
+												simCaseInfo(buildArgs, buildArgs.executionScenarios),
 												logger,
 											),
 									}
@@ -261,7 +263,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 							? {
 									options: simOptions,
 									caseInfo: simCaseInfo(
-										testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.conversation,
+										testCaseByFileSlug.get(execArgs.fileSlug ?? ''),
 										testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.executionScenarios,
 										execArgs.liveTurn,
 									),
