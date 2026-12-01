@@ -261,7 +261,14 @@ export interface CreatedCredential {
 	id: string;
 	name: string;
 	type: string;
+	/** The credential is a real account on a simulated service: its connection test and lookups work. */
+	simulated?: boolean;
 }
+
+/** The data of a credential type on the user's simulated account; `undefined` when the type has none. */
+export type SimulatedCredentialData = (
+	credentialType: string,
+) => Promise<Record<string, unknown> | undefined>;
 
 /**
  * Create a single credential of the given type. Throws on an unknown type and
@@ -288,6 +295,7 @@ export async function createOneCredential(
 		projectId?: string;
 		/** A resolver-added model credential (`TestCaseCredential.realModelKey`). */
 		realModelKey?: boolean;
+		simulatedData?: SimulatedCredentialData;
 	},
 ): Promise<CreatedCredential> {
 	if (credentialType === 'httpTemplatedCustomAuth') {
@@ -307,6 +315,11 @@ export async function createOneCredential(
 	const resolvedName = count > 1 ? `${base} #${count}` : base;
 
 	const token = tokenFor(template, options?.realModelKey);
+	// A real model key and a blank credential stay as the case declares them.
+	const simulated =
+		options?.blank || options?.realModelKey
+			? undefined
+			: await options?.simulatedData?.(credentialType);
 	options?.logger?.verbose(
 		`  Creating credential ${resolvedName} (${credentialType})${options.blank ? ' [blank]' : ''}`,
 	);
@@ -314,11 +327,16 @@ export async function createOneCredential(
 	const { id } = await client.createCredential(
 		resolvedName,
 		credentialType,
-		options?.blank ? {} : template.buildData(token),
+		options?.blank ? {} : (simulated ?? template.buildData(token)),
 		options?.description,
 		options?.projectId,
 	);
-	return { id, name: resolvedName, type: credentialType };
+	return {
+		id,
+		name: resolvedName,
+		type: credentialType,
+		...(simulated ? { simulated: true } : {}),
+	};
 }
 
 /**
@@ -413,6 +431,7 @@ export async function createDeclaredCredentials(
 		nameCounts?: Map<string, number>;
 		/** The build's project. Absent: the caller's personal project. */
 		projectId?: string;
+		simulatedData?: SimulatedCredentialData;
 	},
 ): Promise<CreatedCredential[]> {
 	const logger = options?.logger;
@@ -426,6 +445,7 @@ export async function createDeclaredCredentials(
 			...(decl.blank ? { blank: true } : {}),
 			...(decl.realModelKey ? { realModelKey: true } : {}),
 			...(options?.projectId !== undefined ? { projectId: options.projectId } : {}),
+			simulatedData: options?.simulatedData,
 		});
 		options?.onCreated?.(cred.id);
 		created.push(cred);
