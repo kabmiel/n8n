@@ -23,6 +23,7 @@ import {
 import MappingModeSelect from './MappingModeSelect.vue';
 import MatchingColumnsSelect from './MatchingColumnsSelect.vue';
 import MappingFields from './MappingFields.vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import {
 	fieldCannotBeDeleted,
 	isResourceMapperFieldListStale,
@@ -659,6 +660,7 @@ defineExpose({
 	<div class="mt-4xs" data-test-id="resource-mapper-container">
 		<MappingModeSelect
 			v-if="showMappingModeSelect"
+			:path="props.path"
 			:input-size="inputSize"
 			:label-size="labelSize"
 			:initial-value="state.paramValue.mappingMode || 'defineBelow'"
@@ -688,6 +690,8 @@ defineExpose({
 			@matching-columns-changed="onMatchingColumnsChanged"
 			@refresh-field-list="initFetching(true)"
 		/>
+		<!-- Without the mode select or the field list (loading, error, empty notice) nothing else carries the tag. -->
+		<ParameterNewTag v-if="!showMappingModeSelect && !showMappingFields" :path="props.path" />
 		<N8nText v-if="!showMappingModeSelect && state.loading" size="small">
 			<N8nIcon icon="refresh-cw" size="xsmall" :spin="true" />
 			{{
