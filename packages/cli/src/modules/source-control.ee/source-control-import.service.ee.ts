@@ -72,6 +72,7 @@ import { TagService } from '@/services/tag.service';
 import { assertNever } from '@/utils';
 import { validateWorkflowNodeGroups, sanitizeNodeGroupDescriptions } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
@@ -852,27 +853,75 @@ export class SourceControlImportService {
 		const folders = await this.folderRepository.find({ select: ['id'] });
 		const existingFolderIds = folders.map((f) => f.id);
 
-		const importWorkflowsResult = [];
+		const orderedCandidates = await this.orderCandidatesForImport(candidates, autoPublish);
+		const importWorkflowsResult: Array<WorkflowImportResult | undefined> = new Array(
+			candidates.length,
+		);
 
 		// Due to SQLite concurrency issues, we cannot save all workflows at once
 		// as project creation might cause constraint issues.
 		// We must iterate over the array and run the whole process workflow by workflow
-		for (const candidate of candidates) {
-			const result = await this.importSingleWorkflowFromFile(
+		for (const { candidate, importedWorkflow, index } of orderedCandidates) {
+			importWorkflowsResult[index] = await this.importSingleWorkflowFromFile(
 				candidate,
 				userId,
 				autoPublish,
 				existingWorkflows,
 				existingFolderIds,
 				personalProject,
+				importedWorkflow,
 			);
-
-			if (result) {
-				importWorkflowsResult.push(result);
-			}
 		}
 
-		return importWorkflowsResult;
+		return importWorkflowsResult.filter(
+			(result): result is WorkflowImportResult => result !== undefined,
+		);
+	}
+
+	private async orderCandidatesForImport(
+		candidates: SourceControlledFile[],
+		autoPublish: AutoPublishMode,
+	): Promise<
+		Array<{
+			candidate: SourceControlledFile;
+			importedWorkflow?: IWorkflowToImport;
+			index: number;
+		}>
+	> {
+		if (autoPublish === 'none' || candidates.length <= 1) {
+			return candidates.map((candidate, index) => ({ candidate, index }));
+		}
+
+		const parsedCandidates: Array<{
+			candidate: SourceControlledFile;
+			importedWorkflow: IWorkflowToImport;
+			index: number;
+		}> = [];
+
+		for (const [index, candidate] of candidates.entries()) {
+			const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
+			parsedCandidates.push({ candidate, importedWorkflow, index });
+		}
+
+		// Sort sub-workflows before callers so each workflow publishes after its dependencies.
+		const { ordered, cyclic } = sortSubWorkflowsFirst(
+			parsedCandidates,
+			({ candidate, importedWorkflow }) => ({
+				id: importedWorkflow?.id || candidate.id,
+				nodes: Array.isArray(importedWorkflow?.nodes) ? importedWorkflow.nodes : [],
+			}),
+		);
+
+		if (cyclic.length > 0) {
+			const unorderedIds = cyclic
+				.map(({ candidate, importedWorkflow }) => importedWorkflow?.id || candidate.id)
+				.join(', ');
+			this.logger.warn(
+				`Could not order pulled workflows: [${unorderedIds}] are in or depend on a circular sub-workflow reference. Importing them last in original order.`,
+			);
+		}
+
+		return ordered;
 	}
 
 	private async importSingleWorkflowFromFile(
@@ -882,10 +931,11 @@ export class SourceControlImportService {
 		existingWorkflows: WorkflowEntity[],
 		existingFolderIds: string[],
 		personalProject: Project,
+		parsedWorkflow?: IWorkflowToImport,
 	): Promise<WorkflowImportResult | undefined> {
 		this.logger.debug(`Importing workflow file ${candidate.file}`);
 
-		const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
+		const importedWorkflow = parsedWorkflow ?? (await this.parseWorkflowFromFile(candidate.file));
 
 		importedWorkflow.nodeGroups ??= [];
 
