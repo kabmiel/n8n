@@ -188,6 +188,11 @@ export interface MockHandlerOptions {
 	chat?: boolean;
 	/** Aborted when the run ends: every later request fails, like a cancelled real request. */
 	signal?: AbortSignal;
+	/**
+	 * The largest file the mock answers with. A run against simulated services sets `medium`:
+	 * a simulated service holds small files only, so a larger download could not be uploaded to it.
+	 */
+	largestBinary?: FixtureSizeHint;
 }
 
 // A real request never answers in zero time. Instant cache hits let a node that
@@ -516,6 +521,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 
 			const controller = new AbortController();
 			const pending = generateMockResponse(requestOptions, node, {
+				largestBinary: options?.largestBinary,
 				scenarioHints: options?.scenarioHints,
 				globalContext: options?.globalContext,
 				nodeHint: options?.nodeHints?.[node.name],
@@ -654,6 +660,7 @@ export function isMockErrorSentinel(response: EvalMockHttpResponse): boolean {
 // ---------------------------------------------------------------------------
 
 interface MockResponseContext {
+	largestBinary?: FixtureSizeHint;
 	scenarioHints?: string;
 	globalContext?: string;
 	nodeHint?: string;
@@ -809,7 +816,7 @@ async function generateMockResponse(
 				{ method: requestMethod, pathname: requestPath, hostname: requestHostname },
 				spec,
 			);
-			const response = materializeSpec(spec);
+			const response = materializeSpec(spec, context.largestBinary);
 			// Mark soft-fallback responses so the handler's cache evicts them.
 			if (softOnly) softFallbackResponses.add(response);
 			return response;
@@ -1379,7 +1386,21 @@ function looksLikeRfc822(text: string): boolean {
 // Spec materialization
 // ---------------------------------------------------------------------------
 
-function materializeSpec(spec: MockResponseSpec): EvalMockHttpResponse {
+const BINARY_SIZES: FixtureSizeHint[] = ['small', 'medium', 'large'];
+
+/** The size hint of a binary answer, not above `largest`. */
+function binarySize(
+	hint: FixtureSizeHint | undefined,
+	largest: FixtureSizeHint | undefined,
+): FixtureSizeHint | undefined {
+	if (!hint || !largest) return hint;
+	return BINARY_SIZES.indexOf(hint) > BINARY_SIZES.indexOf(largest) ? largest : hint;
+}
+
+function materializeSpec(
+	spec: MockResponseSpec,
+	largestBinary?: FixtureSizeHint,
+): EvalMockHttpResponse {
 	switch (spec.type) {
 		case 'json':
 			// Distinguish "body omitted" (apply default) from "body: null" (intentional
@@ -1402,7 +1423,7 @@ function materializeSpec(spec: MockResponseSpec): EvalMockHttpResponse {
 			const filename = spec.filename ?? 'mock-file.dat';
 			const contentType = spec.contentType ?? 'application/octet-stream';
 			const body = synthesizeBinaryFixture(contentType, filename, {
-				sizeHint: spec.sizeHint,
+				sizeHint: binarySize(spec.sizeHint, largestBinary),
 				text: spec.textBody,
 			});
 			return {
