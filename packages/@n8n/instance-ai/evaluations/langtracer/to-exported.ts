@@ -44,6 +44,8 @@ export interface LangTracerCreateCaseBody {
 	seed?: PushableSeed;
 	credentialFixture?: string;
 	requiresMemoryCompaction?: boolean;
+	/** The setup of the simulated services, forwarded as `eval:sim-setup` wrote it. */
+	simSetup?: Record<string, unknown>;
 }
 
 type InlineSeed = Extract<CaseSeed, { mode: 'inline' }>;
@@ -181,6 +183,7 @@ export function diskCaseToLangTracerCreate(
 	if (testCase.requiresMemoryCompaction !== undefined) {
 		body.requiresMemoryCompaction = testCase.requiresMemoryCompaction;
 	}
+	if (testCase.simSetup !== undefined) body.simSetup = testCase.simSetup;
 
 	return body;
 }

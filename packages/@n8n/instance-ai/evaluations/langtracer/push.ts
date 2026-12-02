@@ -42,6 +42,8 @@ const COMPARED_KEYS = [
 	// Stored at `metadata.seed` and emitted back by the export (lang-tracer #113).
 	// Compared so a seed-only edit isn't misread as unchanged and left unpushed.
 	'seed',
+	// Compared only when the disk case carries one (see `comparableDiff`).
+	'simSetup',
 ] as const;
 
 /** Drop the create-only fields, leaving the patchable set (`scenarios` included —
@@ -104,7 +106,12 @@ function sameComparableFields(existingRaw: unknown, diskTestCase: unknown): bool
 export function comparableDiff(existingRaw: unknown, diskTestCase: unknown): string[] {
 	const existing = projectComparable(normalizeExportedCase(existingRaw));
 	const disk = projectComparable(diskTestCase);
-	return COMPARED_KEYS.filter((key) => canonicalize(existing[key]) !== canonicalize(disk[key]));
+	return COMPARED_KEYS.filter((key) => {
+		// A disk case without a `simSetup` leaves the stored one as it is: the push sends no
+		// key for it, so the difference must not read as a change to push.
+		if (key === 'simSetup' && disk[key] === undefined) return false;
+		return canonicalize(existing[key]) !== canonicalize(disk[key]);
+	});
 }
 
 function projectComparable(src: unknown): Record<string, unknown> {
