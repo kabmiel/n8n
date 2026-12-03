@@ -18,6 +18,9 @@ import TimeAgo from '@/app/components/TimeAgo.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
+import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { deleteAgent } from '../composables/useAgentApi';
 import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
@@ -25,16 +28,23 @@ import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentPublish } from '../composables/useAgentPublish';
 import { removeProjectAgentFromListCache } from '../composables/useProjectAgentsList';
 import type { AgentListItem } from '../agent.types';
-import type { AgentResource } from '../types';
+import type { AgentListRowResource, AgentResource } from '../types';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import type { ActionToggleItem } from '@n8n/design-system/components/N8nActionToggle/ActionToggle.types';
 
-const props = defineProps<{
-	agent: AgentListItem;
-	projectId: string;
-	showFolderPath?: boolean;
-}>();
+const props = withDefaults(
+	defineProps<{
+		agent: AgentListItem;
+		projectId: string;
+		showFolderPath?: boolean;
+		showOwnershipBadge?: boolean;
+	}>(),
+	{
+		showFolderPath: false,
+		showOwnershipBadge: false,
+	},
+);
 
 const emit = defineEmits<{
 	select: [agentId: string];
@@ -53,6 +63,7 @@ const toast = useToast();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const mcpStore = useMCPStore();
+const projectsStore = useProjectsStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
@@ -62,6 +73,11 @@ const { canCreate, canUpdate, canDelete, canPublish, canUnpublish } = useAgentPe
 );
 
 const isPublished = computed(() => props.agent.activeVersionId !== null);
+const resourceTypeLabel = computed(() => locale.baseText('generic.agent').toLowerCase());
+const badgeResource = computed<AgentListRowResource>(() => ({
+	...props.agent,
+	resourceType: 'agent',
+}));
 
 const hasUnpublishedChanges = computed(() => hasAgentUnpublishedChanges(props.agent));
 const isUntitled = computed(() => props.agent.name === locale.baseText('agents.new.defaultName'));
@@ -286,6 +302,14 @@ async function toggleMCPAccess(enabled: boolean) {
 		</div>
 		<template #append>
 			<div :class="$style.cardActions" @click.stop>
+				<ProjectCardBadge
+					v-if="showOwnershipBadge && agent.project"
+					:resource="badgeResource"
+					:resource-type="ResourceType.Agent"
+					:resource-type-label="resourceTypeLabel"
+					:personal-project="projectsStore.personalProject"
+					:show-badge-border="false"
+				/>
 				<N8nText
 					v-if="agent.isArchived"
 					color="text-light"
