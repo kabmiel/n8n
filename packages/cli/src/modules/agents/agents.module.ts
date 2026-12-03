@@ -292,6 +292,7 @@ export class AgentsModule implements ModuleInterface {
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
 			serviceAccountsEnabled: config.serviceAccountsEnabled,
+			maxImportBytes: config.maxImportMb * 1024 * 1024,
 		};
 	}
 

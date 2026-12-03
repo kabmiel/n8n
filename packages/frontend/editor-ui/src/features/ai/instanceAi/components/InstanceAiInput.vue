@@ -116,6 +116,8 @@ const props = withDefaults(
 		isOutOfCredits?: boolean;
 		/** Restricts the accepted file types, as an `accept` string. */
 		acceptedMimeTypes?: string;
+		/** Largest file in bytes, for a host that uploads files as they are. See `ChatInputBase`. */
+		maxFileBytes?: number;
 	}>(),
 	{
 		isStreaming: false,
@@ -931,6 +933,7 @@ const resizable = computed(() => {
 			:show-attach-button="false"
 			:accepted-mime-types="props.acceptedMimeTypes"
 			:attached-encoded-bytes="attachedEncodedBytes"
+			:max-file-bytes="props.maxFileBytes"
 			@update:model-value="mentions.handleTextChange"
 			@submit="handleSubmit"
 			@stop="handleStop"

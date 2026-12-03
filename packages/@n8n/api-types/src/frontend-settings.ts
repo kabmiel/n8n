@@ -489,6 +489,12 @@ export type FrontendModuleSettings = {
 		 * The editor hides the agent identity UI when this is off.
 		 */
 		serviceAccountsEnabled?: boolean;
+		/**
+		 * The most data, in bytes, that an agent copies into its sandbox in one
+		 * step. With sandbox files, the n8n Assistant chat takes files up to
+		 * this size. Controlled via `N8N_AGENTS_FILES_MAX_IMPORT_MB`.
+		 */
+		maxImportBytes?: number;
 	};
 
 	/**
