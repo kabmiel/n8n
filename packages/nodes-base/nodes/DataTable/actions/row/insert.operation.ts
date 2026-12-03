@@ -5,6 +5,7 @@ import type {
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
+import { ExpressionError, NodeOperationError } from 'n8n-workflow';
 
 import { getAddRow, makeAddRow } from '../../common/addRow';
 import { getDataTableProxyExecute } from '../../common/utils';
@@ -68,7 +69,19 @@ export async function executeBulk(
 	proxy: IDataTableProjectService,
 ): Promise<INodeExecutionData[]> {
 	const optimizeBulkEnabled = this.getNodeParameter('options.optimizeBulk', 0, false);
-	const rows = this.getInputData().flatMap((_, i) => [getAddRow(this, i)]);
+	const rows = this.getInputData().map((_, i) => {
+		try {
+			return getAddRow(this, i);
+		} catch (error) {
+			if (error instanceof ExpressionError) {
+				throw new NodeOperationError(this.getNode(), error, {
+					message: `No rows were inserted because validation failed on input item ${i}: ${error.message}`,
+					itemIndex: i,
+				});
+			}
+			throw error;
+		}
+	});
 
 	if (optimizeBulkEnabled) {
 		const json = await proxy.insertRows(rows, 'count');
