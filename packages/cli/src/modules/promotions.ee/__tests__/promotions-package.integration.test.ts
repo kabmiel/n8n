@@ -2484,6 +2484,41 @@ describe('Check of the Apply preview', () => {
 		});
 	});
 
+	it('blocks a selected credential that this instance lacks, as a binding without consumers', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{ name: 'CRM key', type: 'httpHeaderAuth', data: { name: '={{ $vars.HEADER }}' } },
+			{ project, role: 'credential:owner' },
+		);
+		await service.promoteProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+			commitMessage: 'Promote credential',
+		});
+		await service.clone(environments.apply.id, owner);
+		await Container.get(CredentialsRepository).delete(credential.id);
+
+		const result = await service.applyProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+		});
+
+		assert(result.status === 'blocked');
+		expect(result.check.missingBindings).toEqual([
+			expect.objectContaining({
+				kind: 'credential',
+				sourceId: credential.id,
+				name: 'CRM key',
+				credentialType: 'httpHeaderAuth',
+				consumers: [],
+				ownerProject: { id: project.id, name: 'Platform' },
+			}),
+		]);
+		expect(result.check.conflicts).toEqual([]);
+		expect(await Container.get(CredentialsRepository).findOneBy({ id: credential.id })).toBeNull();
+	});
+
 	it('reports a workflow that moved to another project, next to the blockers of other workflows', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
@@ -4200,6 +4235,42 @@ describe('Promote a project selection — branch effects', () => {
 		expect(preview.resources).toContainEqual(
 			expect.objectContaining({ key: `credential:${credential.id}`, change: 'modified' }),
 		);
+	});
+
+	it('lists a promoted credential whose exported values become complete or incomplete', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{
+				name: 'CRM key',
+				type: 'httpHeaderAuth',
+				data: { name: '={{ $vars.HEADER }}', value: '={{ $vars.CRM_TOKEN }}' },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		// Every value is an expression, so the file holds all of them and says so.
+		await service.promoteProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+			commitMessage: 'Promote credential',
+		});
+		const row = async () =>
+			(await changeService().getPreview(owner, project.id, 'promote')).resources.find(
+				({ type }) => type === 'credential',
+			);
+		expect(await row()).toBeUndefined();
+
+		// A literal secret replaces an expression. The file drops the value and now says it is partial.
+		const repository = Container.get(CredentialsRepository);
+		const stored = await repository.findOneByOrFail({ id: credential.id });
+		Object.assign(stored, {
+			data: { name: '={{ $vars.HEADER }}', value: 'secret' },
+		});
+		await encryptCredentialData(stored);
+		await repository.update({ id: credential.id }, { data: stored.data });
+
+		expect(await row()).toMatchObject({ key: `credential:${credential.id}`, change: 'modified' });
 	});
 
 	it('promotes a credential that holds no values', async () => {

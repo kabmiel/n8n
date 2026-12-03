@@ -72,6 +72,7 @@ export type Blocker = {
 export const isBlocking = ({ kind }: Blocker) => kind !== 'destructive' && kind !== 'warning';
 
 const workflowKey = (id: string) => `workflow:${id}`;
+const credentialKey = (id: string) => `credential:${id}`;
 
 // The same keys as the preview rows.
 function variableKey(name: string, scope: PromotionVariableScope) {
@@ -170,7 +171,11 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 		scopeConsumers(entries, listed);
 	return {
 		...check,
-		missingBindings: scope(check.missingBindings),
+		// A selected credential that no workflow uses blocks its own row.
+		missingBindings: check.missingBindings.flatMap((binding) => {
+			if (binding.kind !== 'credential' || binding.consumers.length > 0) return scope([binding]);
+			return graph.resources.has(credentialKey(binding.sourceId)) ? [binding] : [];
+		}),
 		accessRequirements: scope(check.accessRequirements),
 		conflicts: check.conflicts.flatMap((conflict): PromotionBindingConflict[] => {
 			if ('consumers' in conflict) return scope([conflict]);
@@ -180,7 +185,13 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 			return [conflict];
 		}),
 		warnings: scope(check.warnings),
-		missingDependencies: scope(check.missingDependencies),
+		// A selected credential that no workflow uses lists on its own row, like its binding.
+		missingDependencies: check.missingDependencies.flatMap((dependency) => {
+			if (dependency.kind !== 'credential' || dependency.consumers.length > 0) {
+				return scope([dependency]);
+			}
+			return graph.resources.has(credentialKey(dependency.id)) ? [dependency] : [];
+		}),
 		movedWorkflows: check.movedWorkflows.filter(({ id }) => listed(id)),
 		// A folder that moved into the project stops the import for every selection, so keep all.
 		movedFolders: check.movedFolders,
@@ -206,13 +217,16 @@ export function listBlockers(
 ): Blocker[] {
 	const blockers: Blocker[] = [];
 	for (const binding of missingBindings) {
+		const resourceKey =
+			binding.kind === 'credential'
+				? credentialKey(binding.sourceId)
+				: variableKey(binding.name, binding.scope);
 		blockers.push({
 			kind: 'missing',
-			resourceKey:
-				binding.kind === 'credential'
-					? `credential:${binding.sourceId}`
-					: variableKey(binding.name, binding.scope),
-			workflowKeys: consumerKeys(binding.consumers),
+			resourceKey,
+			// Without a consumer, the binding stops its own row from being applied. The key goes into
+			// `blocked`, which the submit reads. The labels do not count it as a workflow.
+			workflowKeys: binding.consumers.length > 0 ? consumerKeys(binding.consumers) : [resourceKey],
 		});
 	}
 	for (const access of accessRequirements) {
