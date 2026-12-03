@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, useId, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
-import { N8nBadge, N8nButton, N8nIcon, N8nSpinner, N8nText, N8nTooltip } from '@n8n/design-system';
+import N8nBadge from '../N8nBadge';
+import N8nButton from '../N8nButton';
+import N8nIcon from '../N8nIcon';
+import N8nSpinner from '../N8nSpinner';
+import N8nText from '../N8nText';
+import N8nTooltip from '../N8nTooltip';
 import { useI18n } from '@n8n/i18n';
-import { RestrictedNodePopover } from '@n8n/frontend-module-type-availability-policies';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
 import ToolIcon from './ToolIcon.vue';
 import {
 	hasToolConnection,
 	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
 	TOOL_CONNECTION_CREDITS_LABEL_KEY,
+	TOOL_RESTRICTION_RENDERER_KEY,
 	type ToolConnectionItem,
 } from './types';
 import { resolveToolItemIcon } from './toolItemIcon';
@@ -30,11 +35,13 @@ const emit = defineEmits<{
 	disconnect: [item: ToolConnectionItem];
 	'select-credential': [item: ToolConnectionItem, authType: string, credentialId: string];
 	'credential-dropdown-open': [item: ToolConnectionItem];
+	'credential-dropdown-close': [item: ToolConnectionItem];
 	'first-credential-connect': [item: ToolConnectionItem];
 	'new-credential-connect': [item: ToolConnectionItem];
 }>();
 
 const i18n = useI18n();
+const restrictionRenderer = inject(TOOL_RESTRICTION_RENDERER_KEY, null);
 const installReasonId = useId();
 const credentialAdapter = inject(TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY, null);
 const creditsLabelKey = inject(TOOL_CONNECTION_CREDITS_LABEL_KEY, null);
@@ -280,7 +287,7 @@ function handleConnect() {
 					<ToolIcon v-if="!isIconless" :source="resolvedIcon" :fallback-icon="placeholderIcon" />
 					<span :class="$style.text">
 						<span :class="$style.titleRow">
-							<N8nText :class="$style.title" tag="span" bold>{{ item.title }}</N8nText>
+							<N8nText :class="$style.title" tag="span" step="xs" bold>{{ item.title }}</N8nText>
 							<N8nTooltip
 								v-if="item.verified"
 								:content="i18n.baseText('communityNodeInfo.approved')"
@@ -315,7 +322,7 @@ function handleConnect() {
 								ref="descriptionRef"
 								:class="[$style.description, clampsDescription && $style.descriptionClamped]"
 								tag="span"
-								size="small"
+								step="xs"
 								color="text-light"
 								:data-cut="isDescriptionTruncated || undefined"
 								data-test-id="tools-connection-row-description"
@@ -346,7 +353,8 @@ function handleConnect() {
 			>
 				{{ item.summary }}
 			</N8nText>
-			<RestrictedNodePopover
+			<component
+				:is="restrictionRenderer"
 				v-if="restriction"
 				:node-type-name="item.title"
 				:restriction="restriction"
@@ -409,12 +417,14 @@ function handleConnect() {
 				v-else-if="shouldShowCredentialPicker"
 				:item="item"
 				:credentials="item.credentials ?? []"
-				connect-variant="outline"
+				suppress-close-auto-focus
+				connect-variant="brand"
 				@select-credential="
 					(toolItem, authType, credentialId) =>
 						emit('select-credential', toolItem, authType, credentialId)
 				"
 				@credential-dropdown-open="emit('credential-dropdown-open', $event)"
+				@credential-dropdown-close="emit('credential-dropdown-close', $event)"
 				@first-credential-connect="emit('first-credential-connect', $event)"
 				@new-credential-connect="emit('new-credential-connect', $event)"
 			/>
@@ -449,7 +459,7 @@ function handleConnect() {
 				</N8nTooltip>
 				<N8nButton
 					v-else
-					variant="outline"
+					variant="brand"
 					size="small"
 					:loading="item.installing"
 					:aria-label="connectAriaLabel"
@@ -488,18 +498,19 @@ function handleConnect() {
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/focus';
+
 .row {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--xs);
+	gap: var(--spacing--sm);
 	width: 100%;
-	padding: var(--spacing--2xs) var(--spacing--xs) var(--spacing--2xs) var(--spacing--2xs);
-	min-height: 58px;
-	border-radius: var(--radius--2xs);
-	transition: background-color 120ms ease;
+	padding: var(--spacing--2xs) var(--spacing--xs);
+	min-height: var(--height--4xl);
+	border-radius: var(--radius);
 
-	&:hover {
-		background: var(--color--background--light-1);
+	&:focus-within:not(:has(.action button:focus-visible, .action button:active)) {
+		@include focus.focus-ring-inset;
 	}
 }
 
@@ -560,8 +571,7 @@ function handleConnect() {
 	}
 
 	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--border-color);
-		outline-offset: 2px;
+		outline: none;
 	}
 }
 
@@ -570,17 +580,19 @@ function handleConnect() {
 }
 
 .row--workflow {
-	min-height: 48px;
+	min-height: var(--height--2xl);
 }
 
 .workflowIcon {
 	flex-shrink: 0;
-	width: 32px;
-	height: 32px;
+	width: var(--height--xl);
+	height: var(--height--xl);
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	color: var(--color--primary);
+	background-color: var(--color--orange-alpha-100);
+	border-radius: var(--radius--full);
 }
 
 .text {
@@ -588,7 +600,7 @@ function handleConnect() {
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: var(--spacing--5xs);
 }
 
 .workflowTitle {

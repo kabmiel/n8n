@@ -31,6 +31,11 @@ export const TOOL_ICON_AVATAR_RENDERER_KEY = Symbol(
 	'tool-icon-avatar-renderer',
 ) as InjectionKey<Component | null>;
 
+/** The host supplies the policy explanation for restricted tools. */
+export const TOOL_RESTRICTION_RENDERER_KEY: InjectionKey<Component> = Symbol(
+	'tool-restriction-renderer',
+);
+
 export interface ToolCredentialRef {
 	authType: string;
 	displayName?: string;

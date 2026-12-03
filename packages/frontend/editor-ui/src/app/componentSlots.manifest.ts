@@ -85,7 +85,7 @@ export const registerComponentSlots = () => {
 	componentRegistry.register(
 		'tools-connection-modal',
 		defineAsyncComponent(
-			async () => await import('@/features/shared/toolsConnection/ToolsConnectionModal.vue'),
+			async () => (await import('@n8n/design-system/tools-connection')).N8nToolsConnectionModal,
 		),
 	);
 

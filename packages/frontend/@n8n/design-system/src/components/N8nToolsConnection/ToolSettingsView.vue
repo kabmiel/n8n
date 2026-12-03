@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { N8nIcon, N8nIconButton, N8nNodeIcon, N8nText } from '@n8n/design-system';
+import { computed, useTemplateRef } from 'vue';
+import N8nIcon from '../N8nIcon';
+import N8nIconButton from '../N8nIconButton';
+import N8nNodeIcon from '../N8nNodeIcon';
+import N8nText from '../N8nText';
 import { useI18n } from '@n8n/i18n';
-import DefaultDetailBody from './DefaultDetailBody.vue';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
 import { resolveToolItemNodeIcon } from './toolItemIcon';
-import type { ToolConnectionItem } from './types';
+import type { ToolConnectionItem, ToolConnectionSettings } from './types';
 
 const props = defineProps<{
 	item: ToolConnectionItem;
@@ -15,6 +17,8 @@ const props = defineProps<{
 const emit = defineEmits<{
 	back: [];
 	close: [];
+	disconnect: [item: ToolConnectionItem];
+	save: [item: ToolConnectionItem, settings?: ToolConnectionSettings];
 	'select-credential': [item: ToolConnectionItem, authType: string, credentialId: string];
 	'credential-dropdown-open': [item: ToolConnectionItem];
 	'first-credential-connect': [item: ToolConnectionItem];
@@ -22,38 +26,36 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-
-const placeholderIcon = computed(() => {
-	switch (props.item.kind) {
-		case 'service':
-		case 'mcp-server':
-			return 'plug';
-		case 'workflow':
-			return 'workflow';
-		case 'agent':
-			return 'bot';
-		case 'data-store':
-			return 'database';
-		case 'node':
-		default:
-			return 'toolbox';
-	}
-});
+const credentialPickerRef = useTemplateRef('credentialPickerRef');
 
 const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
+
+function onSave(settings?: ToolConnectionSettings) {
+	emit('save', props.item, settings);
+}
+function onDisconnect() {
+	emit('disconnect', props.item);
+}
+function onClose() {
+	emit('close');
+}
+function onReconnect() {
+	credentialPickerRef.value?.open();
+}
 </script>
 
 <template>
-	<div :class="$style.container" data-test-id="tools-connection-detail">
-		<header :class="$style.header">
+	<div :class="$style.container" data-test-id="tools-connection-settings">
+		<header :class="$style.header" data-slot="dialog-header">
 			<div :class="$style.headerLeft">
 				<N8nIconButton
 					v-if="!hideBackButton"
 					icon="arrow-left"
 					variant="ghost"
-					size="medium"
+					size="large"
+					:class="$style.backButton"
 					:aria-label="i18n.baseText('tools.connection.detail.back')"
-					data-test-id="tools-connection-detail-back"
+					data-test-id="tools-connection-settings-back"
 					@click="emit('back')"
 				/>
 				<div :class="$style.iconWrapper" aria-hidden="true">
@@ -65,13 +67,14 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 						:color="resolvedIcon.type === 'icon' ? resolvedIcon.color : undefined"
 						:size="20"
 					/>
-					<N8nIcon v-else :icon="placeholderIcon" :size="20" :class="$style.iconFallback" />
+					<N8nIcon v-else icon="plug" :size="20" :class="$style.iconFallback" />
 				</div>
 				<N8nText :class="$style.title" tag="h2" bold>{{ item.title }}</N8nText>
 			</div>
 			<div :class="$style.headerActions">
 				<ToolCredentialPicker
 					v-if="item.credentials?.length"
+					ref="credentialPickerRef"
 					:item="item"
 					:credentials="item.credentials"
 					@select-credential="
@@ -85,17 +88,24 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
-					size="medium"
+					size="large"
 					:aria-label="i18n.baseText('tools.connection.action.close')"
-					data-test-id="tools-connection-detail-close"
-					@click="emit('close')"
+					data-test-id="tools-connection-settings-close"
+					@click="onClose"
 				/>
 			</div>
 		</header>
 
-		<slot name="body" :item="item">
-			<DefaultDetailBody :item="item" />
-		</slot>
+		<div :class="$style.bodyWrapper">
+			<slot
+				name="body"
+				:item="item"
+				:on-save="onSave"
+				:on-disconnect="onDisconnect"
+				:on-close="onClose"
+				:on-reconnect="onReconnect"
+			/>
+		</div>
 	</div>
 </template>
 
@@ -103,7 +113,10 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 .container {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--lg);
+	gap: var(--spacing--xl);
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
 }
 
 .header {
@@ -111,14 +124,20 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
+	padding: var(--n8n-dialog-region--padding, var(--spacing--md));
+	padding-block-end: 0;
 }
 
 .headerLeft {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--xs);
+	gap: var(--spacing--2xs);
 	min-width: 0;
 	flex: 1 1 auto;
+}
+
+.backButton {
+	margin-inline-start: calc(var(--spacing--2xs) * -1);
 }
 
 .headerActions {
@@ -149,5 +168,13 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.bodyWrapper {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
 }
 </style>

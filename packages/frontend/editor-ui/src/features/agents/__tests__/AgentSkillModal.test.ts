@@ -76,8 +76,8 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showMessage, showError }),
 }));
 
-vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
-	default: {
+vi.mock('@n8n/design-system/tools-connection', () => ({
+	N8nToolsConnectionModal: {
 		name: 'ToolsConnectionModal',
 		props: {
 			items: Array,

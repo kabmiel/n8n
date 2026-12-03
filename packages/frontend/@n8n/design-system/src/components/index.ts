@@ -187,6 +187,7 @@ export { default as N8nSegmentControl } from './N8nSegmentControl';
 export type { SegmentControlProps, SegmentControlSize, SegmentOption } from './N8nSegmentControl';
 export { default as N8nRoute } from './N8nRoute';
 export { default as N8nRecycleScroller } from './N8nRecycleScroller';
+export type * from './N8nToolsConnection/types';
 export { default as N8nResizeWrapper } from './N8nResizeWrapper';
 export { default as N8nSidebar } from './N8nSidebar';
 export type { SidebarProps, SidebarSide } from './N8nSidebar';
