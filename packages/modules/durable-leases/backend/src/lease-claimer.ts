@@ -42,6 +42,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
+	private readonly keysWithUnfinishedHolders = new Set<string>();
+
 	private polling = false;
 
 	private stopped = false;
@@ -134,7 +136,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseKind: this.deps.kind,
 			claimingSessionId: sessionId,
 			maxFailedStartAttempts: this.deps.maxFailedStarts,
-			excludedKeys: [],
+			excludedKeys: [...this.keysWithUnfinishedHolders],
 		};
 	}
 
@@ -149,6 +151,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leases: this.deps.leases,
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
+		this.keysWithUnfinishedHolders.add(lease.key);
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
@@ -166,5 +169,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 		// A newer lease of the same key can replace this one before this holder finishes.
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
+		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
+		this.keysWithUnfinishedHolders.delete(lease.key);
 	}
 }
