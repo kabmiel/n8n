@@ -7,11 +7,12 @@ import {
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
 import type { McpServer } from '../database/entities/mcp-server.entity';
+import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import {
@@ -46,10 +47,12 @@ export class McpServersService {
 		private readonly servers: McpServerRepository,
 		private readonly tools: McpServerToolRepository,
 		private readonly connections: McpServerConnectionRepository,
+		private readonly blocks: McpServerBlockRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly events: EventService,
 		private readonly resources: McpServerProtectedResource,
 		private readonly refreshTokens: RefreshTokenPort,
+		private readonly txRunner: TransactionRunner,
 	) {}
 
 	async create(
@@ -104,14 +107,72 @@ export class McpServersService {
 		projectId: string,
 		serverId: string,
 		dto: UpdateMcpServerDto,
+		actor: McpServerActor,
 	): Promise<McpServerResponse> {
-		if (dto.name === undefined && dto.description === undefined) {
-			throw new BadRequestError('Give a name or a description to change.');
+		if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
+			throw new BadRequestError('Give a name, a description, or a URL to change.');
 		}
-		const server = this.isServerId(serverId)
-			? await this.servers.update(projectId, serverId, dto)
-			: null;
-		if (!server) throw new McpServerNotFoundError();
+		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+
+		const { slug, ...rest } = dto;
+		if (slug === undefined) {
+			const server = await this.servers.update(projectId, serverId, rest);
+			if (!server) throw new McpServerNotFoundError();
+			return await this.withProject(server);
+		}
+
+		const { server, oldSlug, connectionCount } = await this.txRunner.run({}, async (ctx) => {
+			const current = await this.servers.findInProjectForUpdate(projectId, serverId, ctx);
+			if (!current) throw new McpServerNotFoundError();
+
+			if (slug === current.slug) {
+				if (rest.name === undefined && rest.description === undefined) {
+					return { server: current, oldSlug: null, connectionCount: 0 };
+				}
+				const updated = await this.servers.update(projectId, serverId, rest, ctx);
+				if (!updated) throw new McpServerNotFoundError();
+				return { server: updated, oldSlug: null, connectionCount: 0 };
+			}
+
+			const updated = await this.servers.changeSlug(
+				projectId,
+				serverId,
+				current.slug,
+				slug,
+				rest,
+				ctx,
+			);
+			if (!updated) throw new McpServerNotFoundError();
+			// A blocked person has no access, so only the connections of the other people end.
+			const [connections, blocks] = await Promise.all([
+				this.connections.listByServer(serverId, ctx),
+				this.blocks.listByServer(serverId, ctx),
+			]);
+			const blocked = new Set(blocks.map((block) => block.userId));
+			const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
+			await this.connections.deleteForServer(serverId, ctx);
+			// Revoke refresh tokens for the old and new URLs inside the transaction so a failure
+			// rolls back the URL change and lets the caller retry cleanly.
+			await this.refreshTokens.deleteForResource(
+				this.resources.serverUrl({ slug: current.slug }),
+				ctx,
+			);
+			await this.refreshTokens.deleteForResource(this.resources.serverUrl(updated), ctx);
+			return {
+				server: updated,
+				oldSlug: current.slug,
+				connectionCount: activeCount,
+			};
+		});
+
+		if (oldSlug !== null) {
+			this.events.emit('mcp-server-url-changed', {
+				...actor,
+				serverId: server.id,
+				connectionCount,
+			});
+		}
+
 		return await this.withProject(server);
 	}
 
