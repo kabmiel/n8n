@@ -3,6 +3,7 @@ import type { LeasesConfig } from '@n8n/config';
 import type {
 	ClaimableFilter,
 	ClaimableLease,
+	HeldLeaseToken,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -24,6 +25,7 @@ export interface LeaseClaimerDeps {
 		| 'claimPollMs'
 		| 'claimPollJitterRatio'
 		| 'claimBatch'
+		| 'heldLeaseCheckTimeoutMs'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
 	>;
@@ -44,6 +46,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private polling = false;
 
+	private checkingHeldLeases = false;
+
+	private queuedCheckSessionId: string | undefined;
+
 	private stopped = false;
 
 	private pollTimer: NodeJS.Timeout | undefined;
@@ -58,6 +64,22 @@ export class LeaseClaimer implements LeaseSessionListener {
 		this.schedulePoll();
 	}
 
+	onSessionRenewed(sessionId: string): void {
+		if (this.stopped) return;
+		if (this.checkingHeldLeases) {
+			// Queue one follow-up check so a renewal during a running check is not dropped.
+			this.queuedCheckSessionId = sessionId;
+			return;
+		}
+		this.checkingHeldLeases = true;
+		void this.checkHeldLeases(sessionId).finally(() => {
+			this.checkingHeldLeases = false;
+			const queued = this.queuedCheckSessionId;
+			this.queuedCheckSessionId = undefined;
+			if (queued !== undefined && !this.stopped) this.onSessionRenewed(queued);
+		});
+	}
+
 	onSessionLost(_sessionId: string): void {
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
@@ -69,6 +91,40 @@ export class LeaseClaimer implements LeaseSessionListener {
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
 		// The session manager stops after this, so no claim transaction may still be open.
 		await Promise.all([this.pollInFlight, ...this.holdersInFlight]);
+	}
+
+	private async checkHeldLeases(sessionId: string): Promise<void> {
+		const { kind, config, clock, leases, logger } = this.deps;
+		const readStartedMs = clock.monotonicMs();
+		let timer: NodeJS.Timeout | undefined;
+		// Renewal uses another connection, so a read hung on its own connection would otherwise block every later check.
+		const timedOut = new Promise<'timedOut'>((resolve) => {
+			timer = setTimeout(() => resolve('timedOut'), config.heldLeaseCheckTimeoutMs);
+		});
+		let rows: HeldLeaseToken[] | 'timedOut';
+		try {
+			rows = await Promise.race([leases.fetchHeldKeysAndTokens(kind, sessionId, {}), timedOut]);
+		} catch (error) {
+			// A failed read aborts nothing; the next renewal checks again.
+			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			return;
+		} finally {
+			clearTimeout(timer);
+		}
+		if (rows === 'timedOut') {
+			logger.warn('Held lease check timed out', {
+				kind,
+				sessionId,
+				timeoutMs: config.heldLeaseCheckTimeoutMs,
+			});
+			return;
+		}
+		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
+		for (const lease of this.heldLeasesByKey.values()) {
+			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
+			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
+			if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
+		}
 	}
 
 	private schedulePoll(): void {

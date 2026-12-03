@@ -27,6 +27,7 @@ describe('DurableLeaseService', () => {
 		claimPollMs: 2000,
 		claimPollJitterRatio: 0.2,
 		claimBatch: 25,
+		heldLeaseCheckTimeoutMs: 5000,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
 	};
@@ -58,6 +59,7 @@ describe('DurableLeaseService', () => {
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 		Container.set(TransactionRunner, mock<TransactionRunner>());
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
