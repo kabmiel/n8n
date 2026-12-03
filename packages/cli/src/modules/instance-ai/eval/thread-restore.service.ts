@@ -36,6 +36,9 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestError } from '@n8n/errors';
 import { AgentDraftService } from '@/modules/agents/agent-draft.service';
+import { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
+import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { DataTableService } from '@n8n/backend-module-data-table';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { hasViolations, PolicyViolationError } from '@/policy/policy-violation.error';
@@ -79,6 +82,17 @@ function blankCredentialValues(value: unknown): unknown {
 	);
 }
 
+/** Without the knowledge module and the agent sandbox, an agent gets no
+ *  knowledge tools, and the case would grade it without its documents. */
+function assertFileKnowledgeEnabled(): void {
+	if (Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled()) return;
+	throw new BadRequestError(
+		'The seed attaches knowledge files, but this instance cannot search them: file knowledge ' +
+			'needs the knowledge module and the agent sandbox (N8N_AGENTS_AI_SANDBOX_ENABLED). ' +
+			'This is a harness limitation, not an agent failure.',
+	);
+}
+
 /** The part of a restore request that names the artifacts to recreate. The
  *  messages are read only to build the agent-builder binding. */
 export type SeedArtifactsRequest = Pick<
@@ -96,6 +110,8 @@ export interface RestoredSeedArtifacts {
 	createdWorkflowIds: string[];
 	publishedWorkflowIds: string[];
 	agentIds: string[];
+	/** The knowledge files stored across the seeded agents. */
+	knowledgeFileCount: number;
 	/** Thread metadata that binds the seeded agents as build targets. Undefined
 	 *  when the restore created no agents. The caller writes it. */
 	agentBuilderBinding: Record<string, unknown> | undefined;
@@ -160,6 +176,9 @@ export class EvalThreadRestoreService {
 		if (folderIssues.length > 0) {
 			throw new BadRequestError(folderIssues.join('; '));
 		}
+		if (agents.some((agent) => (agent.knowledgeFiles?.length ?? 0) > 0)) {
+			assertFileKnowledgeEnabled();
+		}
 		// Folders first: the workflows are created inside them. `restoreFolders`
 		// rolls its own partial work back, so nothing else exists yet if it fails.
 		const folderIdMap = await this.restoreFolders(folders, projectId, user);
@@ -213,6 +232,8 @@ export class EvalThreadRestoreService {
 				dataTableIdMap,
 				allowedCredentialIds,
 			);
+			// After every create, so the rollback's agent delete also removes what was stored.
+			const knowledgeFileCount = await this.attachKnowledgeFiles(agents, projectId);
 			// Built (and validated) here, BEFORE the caller writes the messages: a
 			// rejected binding (two agents whose refs collide) must fail while the
 			// restore is still fully rollback-able.
@@ -235,6 +256,7 @@ export class EvalThreadRestoreService {
 				createdWorkflowIds,
 				publishedWorkflowIds,
 				agentIds,
+				knowledgeFileCount,
 				agentBuilderBinding,
 				rollback,
 			};
@@ -478,6 +500,29 @@ export class EvalThreadRestoreService {
 			throw error;
 		}
 		return created;
+	}
+
+	/** Attach each seed agent's documents as its uploaded knowledge files, and
+	 *  return how many were stored. The agents must exist: a delete of an agent
+	 *  also deletes its files, which is what the rollback relies on. */
+	async attachKnowledgeFiles(
+		agents: InstanceAiEvalSeedAgent[],
+		projectId: string,
+	): Promise<number> {
+		let stored = 0;
+		for (const agent of agents) {
+			const files = agent.knowledgeFiles ?? [];
+			if (files.length === 0) continue;
+			const results = await Container.get(AgentKnowledgeService).uploadTextFiles(
+				agent.id,
+				projectId,
+				files.map(({ name, content }) => ({ fileName: name, content })),
+			);
+			stored += results.length;
+			// The runtime decides on the knowledge tools when it is built.
+			Container.get(AgentRuntimeCacheService).clearRuntimes(agent.id);
+		}
+		return stored;
 	}
 
 	/** Point each model at the thread project's one credential of its provider's
