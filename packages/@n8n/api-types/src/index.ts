@@ -625,6 +625,8 @@ export {
 	resolveInstanceAiPermissions,
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_THREAD_SOURCES,
+	UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 	INSTANCE_AI_PREFILL_TYPES,
 	INSTANCE_AI_PREFILL_TYPE_FALLBACK,
@@ -788,6 +790,13 @@ export type {
 	InstanceAiCredentialHandoffContext,
 	InstanceAiAgentPreviewHandoffContext,
 	InstanceAiMigrationReportHandoffContext,
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	InstanceAiUnpublishedWorkflowsReminderHandoffContext,
+	UnpublishedWorkflowsReminderWorkflowStatus,
+	UnpublishedWorkflowsReminderCandidate,
+	UnpublishedWorkflowsReminderCandidatesResponse,
+	UnpublishedWorkflowsReminderShownResponse,
+	// EOF Experiment cleanup
 	InstanceAiAutomatedMigrationOutcome,
 	InstanceAiHandoffContext,
 	InstanceAiThreadArtifact,
