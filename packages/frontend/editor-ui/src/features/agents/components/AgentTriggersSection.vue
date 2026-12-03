@@ -55,6 +55,8 @@ const props = withDefaults(
 		agentId: string;
 		agentName?: string;
 		isPublished?: boolean;
+		/** The draft differs from the published version, which channels run. */
+		hasUnpublishedChanges?: boolean;
 		isRunnable?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		previewDisabledReason?: string;
@@ -73,6 +75,7 @@ const props = withDefaults(
 		connectedTriggers: () => [],
 		disabled: false,
 		isPublished: false,
+		hasUnpublishedChanges: false,
 		isRunnable: false,
 		validationIssues: () => [],
 		simpleChannelSetup: false,
@@ -581,6 +584,7 @@ function handleChannelDisconnected(channelType: string) {
 			:agent-id="agentId"
 			:project-id="projectId"
 			:is-published="isPublished"
+			:has-unpublished-changes="hasUnpublishedChanges"
 			:disabled="props.disabled"
 			:simple-setup="simpleChannelSetup"
 			:ensure-agent-persisted="ensureAgentPersisted"
