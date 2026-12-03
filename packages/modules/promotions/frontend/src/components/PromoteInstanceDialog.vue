@@ -13,8 +13,8 @@ import {
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nIcon,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -183,7 +183,7 @@ async function submit() {
 					<!-- The region is in the page before the list, so a list that arrives later is announced. -->
 					<div v-if="isChecking || leftOut.length > 0" role="status">
 						<div v-if="isChecking" :class="$style.checking" data-test-id="promote-check-loading">
-							<N8nIcon icon="loader-circle" size="small" color="text-light" spin />
+							<N8nSpinner type="dots" size="small" />
 							<N8nText size="small" color="text-light">
 								{{ i18n.baseText('settings.promotions.promote.dialog.missing.checking') }}
 							</N8nText>
@@ -290,6 +290,7 @@ async function submit() {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	color: var(--text-color--subtler);
 }
 
 .missing {
