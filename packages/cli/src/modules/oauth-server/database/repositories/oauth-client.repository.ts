@@ -93,6 +93,21 @@ export class OAuthClientRepository {
 		await this.table.managerFor(ctx).upsert(OAuthClient, client, ['id']);
 	}
 
+	/** Updates the user-editable details of a registered (non first-party) client. */
+	async updateDetails(
+		id: string,
+		details: Partial<Pick<OAuthClient, 'displayName' | 'description'>>,
+		ctx: OperationContext,
+	): Promise<OAuthClient | null> {
+		// One transaction, so a concurrent delete can't remove the row between the update and the read.
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			if (Object.keys(details).length > 0) {
+				await manager.update(OAuthClient, { id, isFirstParty: false }, details);
+			}
+			return await manager.findOneBy(OAuthClient, { id, isFirstParty: false });
+		});
+	}
+
 	/** The foreign keys cascade, so this also deletes the consents, codes and tokens of the clients. */
 	async removeVirtualClients(ids: string[], ctx: OperationContext): Promise<number> {
 		if (ids.length === 0) return 0;
