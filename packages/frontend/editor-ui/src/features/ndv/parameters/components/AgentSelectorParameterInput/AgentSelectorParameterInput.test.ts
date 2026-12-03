@@ -124,6 +124,56 @@ describe('AgentSelectorParameterInput', () => {
 		expect(await view.findByText('Agent option')).toBeVisible();
 	});
 
+	it('opens its agent list when the user clicks the chevron icon', async () => {
+		listAgentsPage.mockResolvedValue({
+			count: 1,
+			data: [{ id: 'agent-choice', name: 'Agent option', projectId: 'proj-1' }],
+		});
+		const view = renderComponent({ props: makeProps() });
+		await flushPromises();
+
+		const chevron = view
+			.getByTestId('rlc-input-container')
+			.querySelector<SVGElement>('[data-icon="chevron-down"]');
+		expect(chevron).not.toBeNull();
+
+		await userEvent.click(chevron!);
+
+		expect(await view.findByText('Agent option')).toBeVisible();
+	});
+
+	it('closes its open agent list when the user clicks the chevron icon again', async () => {
+		listAgentsPage.mockResolvedValue({
+			count: 1,
+			data: [{ id: 'agent-choice', name: 'Agent option', projectId: 'proj-1' }],
+		});
+		const view = renderComponent({ props: makeProps() });
+		await flushPromises();
+
+		const toggle = view.getByRole('button', { name: 'Show options' });
+		await userEvent.click(toggle);
+		expect(await view.findByText('Agent option')).toBeVisible();
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.click(toggle);
+		await waitFor(() => expect(view.queryByText('Agent option')).toBeNull());
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	it('does not open its agent list when the user clicks the expression editor', async () => {
+		listAgentsPage.mockResolvedValue({
+			count: 1,
+			data: [{ id: 'agent-choice', name: 'Agent option', projectId: 'proj-1' }],
+		});
+		const view = renderComponent({ props: makeProps({ forceShowExpression: true }) });
+		await flushPromises();
+
+		await userEvent.click(view.getByTestId('inline-expression-editor-input'));
+		await flushPromises();
+
+		expect(view.queryByText('Agent option')).toBeNull();
+	});
+
 	it('fetches the first project-scoped page on mount', async () => {
 		renderComponent({ props: makeProps() });
 		await flushPromises();

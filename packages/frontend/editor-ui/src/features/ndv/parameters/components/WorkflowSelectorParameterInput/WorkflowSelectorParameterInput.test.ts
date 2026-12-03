@@ -153,6 +153,154 @@ describe('WorkflowSelectorParameterInput', () => {
 		expect(await view.findByText('Workflow option')).toBeVisible();
 	});
 
+	it('opens its workflow list when the user clicks the chevron icon', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const chevron = view
+			.getByTestId('rlc-input-container')
+			.querySelector<SVGElement>('[data-icon="chevron-down"]');
+		expect(chevron).not.toBeNull();
+
+		await userEvent.click(chevron!);
+
+		expect(await view.findByText('Workflow option')).toBeVisible();
+	});
+
+	it('closes its open workflow list when the user clicks the chevron icon again', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const toggle = view.getByRole('button', { name: 'Show options' });
+		await userEvent.click(toggle);
+		expect(await view.findByText('Workflow option')).toBeVisible();
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.click(toggle);
+		await waitFor(() => expect(view.queryByText('Workflow option')).toBeNull());
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	it('opens its workflow list from the keyboard with the chevron button', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		view.getByRole('button', { name: 'Show options' }).focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(await view.findByText('Workflow option')).toBeVisible();
+	});
+
+	it('does not open its workflow list when read-only and the user clicks the chevron icon', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				isReadOnly: true,
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const chevron = view
+			.getByTestId('rlc-input-container')
+			.querySelector<SVGElement>('[data-icon="chevron-down"]');
+		await userEvent.click(chevron!);
+		await flushPromises();
+
+		expect(view.queryByText('Workflow option')).toBeNull();
+	});
+
+	it('does not open its workflow list when the user clicks the expression editor', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				forceShowExpression: true,
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		await userEvent.click(view.getByTestId('inline-expression-editor-input'));
+		await flushPromises();
+
+		expect(view.queryByText('Workflow option')).toBeNull();
+	});
+
 	it('should update cached workflow when page is visible', async () => {
 		const props: Props = {
 			modelValue: {

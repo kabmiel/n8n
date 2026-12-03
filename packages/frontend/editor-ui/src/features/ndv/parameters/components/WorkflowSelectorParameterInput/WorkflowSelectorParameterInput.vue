@@ -202,6 +202,14 @@ function onListItemSelected(value: NodeParameterValue) {
 	applyDefaultExecuteWorkflowNodeName(value);
 }
 
+function onChevronClick(): void {
+	if (isDropdownVisible.value) {
+		hideDropdown();
+		return;
+	}
+	showDropdown();
+}
+
 function onInputFocus(): void {
 	setWidth();
 	emit('focus');
@@ -454,13 +462,24 @@ const onAddResourceClicked = async () => {
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
-										/>
+										<!-- .stop keeps N8nInput from moving focus back to the input -->
+										<button
+											type="button"
+											:class="$style.selectIconButton"
+											:disabled="isReadOnly"
+											:aria-label="i18n.baseText('resourceLocator.mode.list.toggle')"
+											:aria-expanded="isDropdownVisible"
+											data-test-id="rlc-list-toggle"
+											@click.stop="onChevronClick"
+										>
+											<N8nIcon
+												icon="chevron-down"
+												:class="{
+													[$style.selectIcon]: true,
+													[$style.isReverse]: isDropdownVisible,
+												}"
+											/>
+										</button>
 									</template>
 								</N8nInput>
 							</div>
