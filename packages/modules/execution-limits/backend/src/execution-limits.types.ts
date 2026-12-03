@@ -39,17 +39,20 @@ export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProje
  * above the instance limit is returned as it is.
  */
 export type ApplicableLimits = {
+	/** The period of the instance limit. */
 	periodUnit: ExecutionLimitPeriodUnit;
 	instanceMaxExecutions: number | null;
 	projectMaxExecutions: number | null;
+	/** The period of the project limit, or `null` when the project has no policy. */
+	projectPeriodUnit: ExecutionLimitPeriodUnit | null;
+	/** The policy that sets the project limit. A policy with no name is the project's own limits. */
+	projectPolicy: Pick<Policy, 'id' | 'name'> | null;
 };
 
-export type ExecutionLimitField =
-	| keyof Pick<
-			ExecutionLimitSettings,
-			'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
-	  >
-	| keyof Pick<ApplicableLimits, 'projectMaxExecutions'>;
+export type ExecutionLimitField = keyof Pick<
+	ExecutionLimitSettings,
+	'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
+>;
 
 export type ExecutionLimitChange = {
 	projectId: string | null;

@@ -41,8 +41,11 @@ succeeds or the period ends, so it can be older.
 A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
 is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
 `newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
-own limits of the one project that it is assigned to. The limit of a project still comes
-from `project_execution_limit`: the limit check does not read the policies.
+own limits of the one project that it is assigned to.
+
+A project gets its limit from its policy, and counts its own executions over the period of
+that policy. If a project has several policies, the lowest maximum applies. The instance
+limit and its period are in the `features.executionLimits` settings row.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
 settings row. Policy writes add no audit row and emit no event, on purpose: a follow-up
@@ -56,7 +59,11 @@ change adds their audit. Each policy write still reloads the limits in memory.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
+- A new team project gets no policy. The settings still store `defaultProjectMaxExecutions`,
+  but a new project does not get it.
 - A deleted policy removes its assignments.
+- A project delete takes no lock when the project has no policy. Own limits that are set
+  on the project at the same moment can stay as a policy with no project. It has no effect.
 
 ## Limit check
 
