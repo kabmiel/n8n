@@ -906,6 +906,7 @@ export type {
 	InstanceAiStoreWorkflowFile,
 	InstanceAiWorkflowFileSource,
 	InstanceAiStoredFile,
+	InstanceAiStoredWorkflowFile,
 	InstanceAiStoredFileReader,
 	InstanceAiSkillService,
 	BrowserUseState,
