@@ -2337,8 +2337,14 @@ export type VertexAnthropicModelConfig = {
 	googleCredentials?: string;
 };
 
+/** Direct Google Vertex model (Gemini, Claude, Mistral, xAI, and Vertex MaaS). */
+export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
+	Extract<NativeModelConfig, { id: `google-vertex/${string}` }>,
+	'sdk'
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Vertex Claude, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2346,6 +2352,7 @@ export type ModelConfig =
 	| string
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
+	| GoogleVertexModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */
