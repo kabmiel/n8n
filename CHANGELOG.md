@@ -1,3 +1,17 @@
+## [2.50.7](https://github.com/n8n-io/n8n/compare/n8n@2.50.6...n8n@2.50.7) (2026-12-03)
+
+
+### Bug Fixes
+
+* **core:** Only clear leader key on shutdown if this instance still holds it ([#46044](https://github.com/n8n-io/n8n/issues/46044)) ([e5cf8a1](https://github.com/n8n-io/n8n/commit/e5cf8a1153e346cc62926b65cc481767e1cf98af))
+* **core:** Validate the resolved request target before dispatch ([#46080](https://github.com/n8n-io/n8n/issues/46080)) ([ffb5d30](https://github.com/n8n-io/n8n/commit/ffb5d30141858459e6aa2d96068efb3004dacdd6))
+
+
+### Features
+
+* **core:** Manage the data redaction enforcement scope with an environment variable ([#46064](https://github.com/n8n-io/n8n/issues/46064)) ([ea1d9ca](https://github.com/n8n-io/n8n/commit/ea1d9ca651f78143be26a69e63e9a88de5d02c55))
+
+
 ## [2.50.6](https://github.com/n8n-io/n8n/compare/n8n@2.50.5...n8n@2.50.6) (2026-12-02)
 
 
