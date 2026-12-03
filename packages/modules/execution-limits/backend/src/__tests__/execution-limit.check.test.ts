@@ -112,6 +112,8 @@ describe('ExecutionLimitPolicyCheck', () => {
 				scope: 'project',
 				limit: 10,
 				usage: 12,
+				policyId: 'policy-1',
+				policyName: 'Free tier',
 			},
 			{
 				...common,
@@ -123,6 +125,21 @@ describe('ExecutionLimitPolicyCheck', () => {
 		]);
 	});
 
+	it('gives a null policy name when the limit is the own limit of the project', async () => {
+		limitsService.getApplicableLimits.mockReturnValue({
+			periodUnit: 'month',
+			projectMaxExecutions: 10,
+			instanceMaxExecutions: null,
+			projectPeriodUnit: 'month',
+			projectPolicy: { id: 'own-policy', name: null },
+		});
+		setUsage(12, null);
+
+		expect(await run()).toEqual([
+			expect.objectContaining({ scope: 'project', policyId: 'own-policy', policyName: null }),
+		]);
+	});
+
 	it('checks only the instance limit for a run with no project', async () => {
 		setLimits(null, 50);
 		setUsage(null, 50);
@@ -131,6 +148,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 
 		expect(violations).toHaveLength(1);
 		expect(violations[0]).not.toHaveProperty('projectId');
+		expect(violations[0]).not.toHaveProperty('policyId');
 		expect(usageService.getCachedUsage).toHaveBeenCalledExactlyOnceWith({ type: 'instance' });
 	});
 
