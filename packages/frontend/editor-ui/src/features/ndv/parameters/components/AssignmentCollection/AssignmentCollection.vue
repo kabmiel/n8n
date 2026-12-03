@@ -313,7 +313,7 @@ function optionSelected(action: string) {
 	}
 
 	&:hover .add {
-		color: var(--color--primary--shade-1);
+		color: var(--color--primary);
 	}
 }
 
@@ -323,7 +323,7 @@ function optionSelected(action: string) {
 	flex-wrap: wrap;
 	justify-content: center;
 	font-size: var(--font-size--xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	gap: 1ch;
 	min-height: 24px;
 
@@ -337,7 +337,7 @@ function optionSelected(action: string) {
 }
 
 .or {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 }
 
@@ -353,7 +353,7 @@ function optionSelected(action: string) {
 
 .active {
 	.activeField {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 	}
 }
 
@@ -385,11 +385,11 @@ function optionSelected(action: string) {
 	padding-bottom: var(--spacing--xs);
 }
 .ghost {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	opacity: 0.5;
 }
 .dragging {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	opacity: 0.7;
 }
 </style>

@@ -913,7 +913,7 @@ watch(
 	margin-bottom: var(--spacing--md);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .unusedCalloutActions {
@@ -937,7 +937,7 @@ watch(
 
 /* The ellipsis takes the anchor color, so match it to the link text. */
 .workflowName {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 /* A dot before the name shows the published state, so the second line has room for the project. */

@@ -259,7 +259,7 @@ function onAction(action: string) {
 	cursor: pointer;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 }
 
@@ -280,8 +280,8 @@ function onAction(action: string) {
 
 .badge {
 	padding: var(--spacing--4xs) var(--spacing--2xs);
-	background-color: var(--color--background--light-3);
-	border-color: var(--color--foreground);
+	background-color: var(--background--surface);
+	border-color: var(--border-color);
 	height: var(--spacing--lg);
 	cursor: pointer;
 
