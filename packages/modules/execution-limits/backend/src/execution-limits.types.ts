@@ -1,10 +1,37 @@
 import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
+import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
+
 /** The execution limit of one project, as stored. */
 export type ProjectLimit = {
 	projectId: string;
 	maxExecutions: number;
 };
+
+/** The limits of a policy. A `null` maximum means no execution limit. */
+export type PolicyLimits = {
+	periodUnit: ExecutionLimitPeriodUnit;
+	maxExecutions: number | null;
+};
+
+/** What an admin sets on a named policy. */
+export type PolicyValues = PolicyLimits & { name: string };
+
+/** A stored policy. A `null` name holds the own limits of the one project it is assigned to. */
+export type Policy = PolicyLimits & { id: string; name: string | null };
+
+/** The values of a stored policy, with no id. */
+export type PolicyContent = Omit<Policy, 'id'>;
+
+/** One policy of one project, as stored. A project can have several rows. */
+export type ProjectPolicy = PolicyLimits & {
+	projectId: string;
+	policyId: string;
+	name: string | null;
+};
+
+/** The scope that a write can assign a policy to. */
+export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
 
 /**
  * The limits that apply to an execution of one project. A `null` maximum means that

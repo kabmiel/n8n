@@ -1,6 +1,12 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitChange, ProjectLimit } from './execution-limits.types';
+import type {
+	ExecutionLimitChange,
+	PolicyContent,
+	PolicyLimits,
+	ProjectLimit,
+	ProjectPolicy,
+} from './execution-limits.types';
 
 /** The project ids that occur more than one time in `limits`. */
 export function findDuplicateProjectIds(limits: ProjectLimit[]): string[] {
@@ -42,6 +48,25 @@ export function isDefaultProjectLimitAboveInstanceLimit({
 	);
 }
 
+/**
+ * True when the maximum is above the instance limit and each policy period fits in one
+ * instance period: the same period, or a day. Other periods are not compared, so a weekly
+ * policy that a monthly instance limit makes unreachable is accepted.
+ */
+export function isAboveInstanceLimit(
+	{ periodUnit, maxExecutions }: PolicyLimits,
+	{ periodUnit: instancePeriodUnit, instanceMaxExecutions }: ExecutionLimitSettings,
+): boolean {
+	const fitsInInstancePeriod = periodUnit === instancePeriodUnit || periodUnit === 'day';
+
+	return (
+		fitsInInstancePeriod &&
+		instanceMaxExecutions !== null &&
+		maxExecutions !== null &&
+		maxExecutions > instanceMaxExecutions
+	);
+}
+
 export function diffLimitSettings(
 	before: ExecutionLimitSettings,
 	after: ExecutionLimitSettings,
@@ -78,4 +103,20 @@ export function diffProjectLimits(
 			}),
 		)
 		.filter(({ oldValue, newValue }) => oldValue !== newValue);
+}
+
+/** True when the name, the period and the maximum stay the same. */
+export function isSamePolicy(a: PolicyContent, b: PolicyContent): boolean {
+	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
+}
+
+/** The assignments in `before` that are not in `after`. */
+export function findRemovedAssignments(
+	before: ProjectPolicy[],
+	after: ProjectPolicy[],
+): ProjectPolicy[] {
+	const assignmentKey = ({ projectId, policyId }: ProjectPolicy) => `${projectId}:${policyId}`;
+	const kept = new Set(after.map(assignmentKey));
+
+	return before.filter((row) => !kept.has(assignmentKey(row)));
 }
