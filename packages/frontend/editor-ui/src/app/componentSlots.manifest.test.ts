@@ -30,6 +30,7 @@ describe('registerComponentSlots', () => {
 		'tools-connection-modal',
 		'parameter-input-list',
 		'save-button',
+		'assistant-usage',
 	] as const)('registers the %s slot lazily', (slot) => {
 		registerComponentSlots();
 

@@ -100,4 +100,11 @@ export const registerComponentSlots = () => {
 		'save-button',
 		defineAsyncComponent(async () => await import('@/app/components/SaveButton.vue')),
 	);
+
+	componentRegistry.register(
+		'assistant-usage',
+		defineAsyncComponent(
+			async () => await import('@/features/ai/instanceAi/components/usage/AssistantUsage.vue'),
+		),
+	);
 };
